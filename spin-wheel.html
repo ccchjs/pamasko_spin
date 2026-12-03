@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="fil">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spin to Win</title>
+<style>
+:root{--bg:#14213d;--panel:#1d2f57;--ink:#fdf6e3;--gold:#fca311;--muted:#a9b4cc}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font-family:"Trebuchet MS",Verdana,sans-serif;display:flex;flex-direction:column;align-items:center;padding:24px 16px}
+h1{margin:0 0 16px;font-size:2rem;letter-spacing:.5px}
+.name-row{display:flex;gap:8px;width:100%;max-width:420px;margin-bottom:20px}
+input{flex:1;padding:12px 14px;border-radius:10px;border:2px solid var(--panel);background:var(--panel);color:var(--ink);font-size:1rem}
+input:focus{outline:3px solid var(--gold)}
+button{padding:12px 22px;border:0;border-radius:10px;background:var(--gold);color:#14213d;font-weight:700;font-size:1rem;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
+.stage{position:relative;width:min(92vw,420px);aspect-ratio:1}
+canvas{width:100%;height:100%;display:block}
+.pointer{position:absolute;top:-6px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:14px solid transparent;border-right:14px solid transparent;border-top:30px solid #fff;filter:drop-shadow(0 2px 2px rgba(0,0,0,.5))}
+#result{margin-top:20px;min-height:3rem;font-size:1.4rem;text-align:center}
+#status{color:var(--muted);font-size:.9rem;margin-top:6px;text-align:center}
+</style>
+</head>
+<body>
+<h1>Spin to Win</h1>
+<div class="name-row">
+  <input id="name" type="text" placeholder="Ilagay ang pangalan mo" maxlength="60" autocomplete="off">
+  <button id="spin">Spin</button>
+</div>
+<div class="stage"><div class="pointer"></div><canvas id="wheel" width="840" height="840"></canvas></div>
+<div id="result" aria-live="polite"></div>
+<div id="status"></div>
+
+<script>
+// ====== SETTINGS ======
+// Palitan ito ng Web App URL ng Google Apps Script mo
+const SHEET_URL = "https://script.google.com/macros/s/AKfycbxWP1-dHR8GS4cj3QKRUBqGmpccEnvJMwc0o72YsuES-CdhD_cYrMQ32hRo8S0Ri-cm-Q/exec";
+
+// Slices: 4x50, 2x100, 2x200, 2x300, 1x500, 1x1000 = 12 slices
+const SLICES = [50,100,50,200,50,300,500,50,200,100,300,1000];
+// Chance per prize (relative weights). Sum = 160, kaya nagiging 37.5%, 25%, 18.75%, 12.5%, 6.25%, 0%
+const WEIGHTS = {50:60, 100:40, 200:30, 300:20, 500:10, 1000:0};
+const COLORS = {50:"#e63946",100:"#2a9d8f",200:"#f4a261",300:"#457b9d",500:"#8e44ad",1000:"#fca311"};
+// =======================
+
+const canvas = document.getElementById("wheel"), ctx = canvas.getContext("2d");
+const N = SLICES.length, ARC = 2*Math.PI/N, C = canvas.width/2;
+let rotation = 0, spinning = false;
+
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.save(); ctx.translate(C,C); ctx.rotate(rotation);
+  SLICES.forEach((v,i)=>{
+    ctx.beginPath(); ctx.moveTo(0,0);
+    ctx.arc(0,0,C-8,i*ARC,(i+1)*ARC); ctx.closePath();
+    ctx.fillStyle = COLORS[v]; ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.save(); ctx.rotate(i*ARC+ARC/2);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 44px Trebuchet MS"; ctx.textAlign = "right";
+    ctx.shadowColor = "rgba(0,0,0,.4)"; ctx.shadowBlur = 4;
+    ctx.fillText(v, C-40, 15); ctx.restore();
+  });
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(C,C,34,0,2*Math.PI); ctx.fillStyle="#14213d"; ctx.fill();
+  ctx.lineWidth=5; ctx.strokeStyle="#fff"; ctx.stroke();
+}
+
+function pickPrize(){
+  const total = Object.values(WEIGHTS).reduce((a,b)=>a+b,0);
+  let r = Math.random()*total;
+  for (const k of Object.keys(WEIGHTS)){
+    r -= WEIGHTS[k];
+    if (r < 0) return Number(k);
+  }
+  return 50;
+}
+
+function spin(){
+  const name = document.getElementById("name").value.trim();
+  const result = document.getElementById("result"), status = document.getElementById("status");
+  if (!name){ status.textContent = "Ilagay muna ang pangalan."; return; }
+  if (spinning) return;
+  spinning = true; document.getElementById("spin").disabled = true;
+  result.textContent = ""; status.textContent = "";
+
+  const prize = pickPrize();
+  // pumili ng random na slice na may ganitong prize
+  const idxs = SLICES.map((v,i)=>v===prize?i:-1).filter(i=>i>=0);
+  const idx = idxs[Math.floor(Math.random()*idxs.length)];
+  // Ang pointer ay nasa taas (angle -90deg). Ihanay ang gitna ng slice doon.
+  const jitter = (Math.random()-.5)*ARC*.7;
+  const target = -Math.PI/2 - (idx*ARC + ARC/2) + jitter;
+  const current = rotation % (2*Math.PI);
+  let delta = target - current; delta = ((delta % (2*Math.PI)) + 2*Math.PI) % (2*Math.PI);
+  const total = delta + 2*Math.PI*6;
+  const start = rotation, dur = 5000, t0 = performance.now();
+
+  (function frame(now){
+    const t = Math.min((now-t0)/dur,1), e = 1-Math.pow(1-t,4);
+    rotation = start + total*e; draw();
+    if (t<1) return requestAnimationFrame(frame);
+    rotation = start + total; spinning = false;
+    result.textContent = "Congrats, " + name + "! Nanalo ka ng " + prize + "!";
+    save(name, prize);
+    document.getElementById("spin").disabled = false;
+  })(t0);
+}
+
+function save(name, prize){
+  const status = document.getElementById("status");
+  if (SHEET_URL.startsWith("PASTE")){ status.textContent = "Hindi pa nakalagay ang Google Sheet URL."; return; }
+  status.textContent = "Sine-save sa Google Sheet...";
+  // text/plain para iwas CORS preflight sa Apps Script
+  fetch(SHEET_URL,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},
+    body:JSON.stringify({name:name,prize:prize})})
+    .then(()=>{status.textContent="Na-save na sa Google Sheet.";})
+    .catch(()=>{status.textContent="Hindi na-save. Subukan ulit.";});
+}
+
+document.getElementById("spin").addEventListener("click",spin);
+document.getElementById("name").addEventListener("keydown",e=>{if(e.key==="Enter")spin();});
+draw();
+</script>
+</body>
+</html>
