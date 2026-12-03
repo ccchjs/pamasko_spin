@@ -38,8 +38,8 @@ const SHEET_URL = "https://script.google.com/macros/s/AKfycbxWP1-dHR8GS4cj3QKRUB
 
 // Slices: 4x50, 2x100, 2x200, 2x300, 1x500, 1x1000 = 12 slices
 const SLICES = [50,100,50,200,50,300,500,50,200,100,300,1000];
-// Chance per prize (relative weights). Sum = 160, kaya nagiging 37.5%, 25%, 18.75%, 12.5%, 6.25%, 0%
-const WEIGHTS = {50:60, 100:40, 200:30, 300:20, 500:10, 1000:0};
+// Chance per prize: 50 = 60%, 100 = 40%, ang iba 0% (nasa wheel pero hindi mapapanalunan)
+const WEIGHTS = {50:60, 100:40, 200:0, 300:0, 500:0, 1000:0};
 const COLORS = {50:"#e63946",100:"#2a9d8f",200:"#f4a261",300:"#457b9d",500:"#8e44ad",1000:"#fca311"};
 // =======================
 
